@@ -43,6 +43,11 @@ pub const QUEST_COMPLETE: u32 = 1;
 
 pub const TYPE_UNIT: u32 = 0x08;
 pub const TYPE_PLAYER: u32 = 0x10;
+pub const TYPE_GAMEOBJECT: u32 = 0x20;
+/// GAMEOBJECT_DYNAMIC, and its "can be activated" flag: the server sets it,
+/// for each player, on the objects a quest of theirs wants.
+pub const DESC_GO_DYNAMIC: u32 = 0x0e * 4;
+pub const GO_ACTIVATE: u32 = 0x01;
 
 /// Past these the table is not one: a guard, not a limit of the client's.
 pub const MAX_MASK: u32 = 0xffff;
@@ -125,6 +130,22 @@ pub fn creatures(m: &impl Mem, objs: &[u32]) -> Vec<Creature> {
                 entry,
                 alive,
             })
+        })
+        .collect()
+}
+
+/// The game objects among `objs` that are flagged for a quest.
+pub fn quest_objects(m: &impl Mem, objs: &[u32]) -> Vec<u32> {
+    objs.iter()
+        .copied()
+        .filter(|&obj| {
+            let Some(desc) = m.u32(obj.wrapping_add(OBJ_DESC)).filter(|&d| d != 0) else {
+                return false;
+            };
+            m.u32(desc.wrapping_add(DESC_TYPE))
+                .is_some_and(|t| t & TYPE_GAMEOBJECT != 0)
+                && m.u32(desc.wrapping_add(DESC_GO_DYNAMIC))
+                    .is_some_and(|f| f & GO_ACTIVATE != 0)
         })
         .collect()
 }

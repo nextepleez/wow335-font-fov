@@ -466,6 +466,29 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
     };
     if let Some(mgr) = mgr {
         let objs = pick::objects(&Rpm, mgr);
+        // Chests, herbs and the like that a quest wants. Their position is
+        // not read, so they come after the creatures in the 16.
+        let things = pick::quest_objects(&Rpm, &objs);
+        static SAID_OBJECTS: AtomicBool = AtomicBool::new(false);
+        if !things.is_empty() {
+            once(&SAID_OBJECTS, || {
+                let models = things.iter().filter(|&&o| model_of(o).is_some()).count();
+                format!(
+                    "unit_outline: {} quest objects in sight, {models} with a model",
+                    things.len()
+                )
+            });
+        }
+        for model in things.into_iter().filter_map(model_of) {
+            found.push(pick::Candidate {
+                model,
+                color: pick::QUEST,
+                distance: None,
+                always: false,
+                quest: true,
+                flash: None,
+            });
+        }
         // The dead are no longer wanted, whatever the quest says of their
         // kind: their corpses would be outlined until they despawn.
         for c in pick::creatures(&Rpm, &objs).into_iter().filter(|c| c.alive) {
