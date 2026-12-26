@@ -236,6 +236,13 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// stay the device's own, and no code of the outline runs at all. Turning
 /// it on then takes a restart of the game (the log says so).
 pub fn hooks() -> Vec<(usize, usize)> {
+    // Asked for every new device. A change of display settings can make the
+    // client create one in place of a reset, and nothing of the old device's
+    // may be drawn with on it: let it all go.
+    ring::reset();
+    ON.store(false, Relaxed);
+    UI_VS.store(0, Relaxed);
+    VS.store(0, Relaxed);
     let on = mode() != 0;
     INSTALLED.store(on, Relaxed);
     if !on {
