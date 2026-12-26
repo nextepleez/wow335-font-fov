@@ -44,7 +44,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-use crate::{HRESULT, Ptr, dev_orig, log, ps};
+use crate::{HRESULT, Ptr, dev_orig, log, ps, settings};
 
 // IDirect3DDevice9 methods.
 const GET_BACK_BUFFER: usize = 18;
@@ -805,6 +805,9 @@ pub unsafe fn compose(dev: Ptr, at_end: bool) {
             draw_quad(dev, &quad(w, h, dx, dy));
         }
 
+        // unit_outline_width, read at each frame: a change shows at once.
+        let glow = ps::glow(settings::UNIT_OUTLINE_WIDTH.get());
+
         if occludes {
             // The depth the same way, the nearest kept: each quad's depth is
             // the texture's (the shader writes it), and the depth test keeps
@@ -827,7 +830,7 @@ pub unsafe fn compose(dev: Ptr, at_end: bool) {
             };
             nearest(dev, r.small_depth, r.big_depth, &BLOCK);
             let spread: Vec<(f32, f32)> = std::iter::once((0.0, 0.0))
-                .chain(ps::GLOW.iter().map(|&(dx, dy, _)| (dx as f32, dy as f32)))
+                .chain(glow.iter().map(|&(dx, dy, _)| (dx as f32, dy as f32)))
                 .collect();
             nearest(dev, r.depth, r.small_depth, &spread);
             set_ds(dev, 0);
@@ -841,7 +844,7 @@ pub unsafe fn compose(dev: Ptr, at_end: bool) {
         full_screen(dev, r.mask.tex, false);
         clear(dev, CLEAR_TARGET);
         max_blend(dev);
-        for &(dx, dy, s) in &ps::GLOW {
+        for &(dx, dy, s) in &glow {
             strength(dev, s);
             draw_quad(dev, &quad(w, h, dx as f32, dy as f32));
         }

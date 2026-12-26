@@ -75,6 +75,35 @@ pub const GLOW: [(i32, i32, f32); 20] = [
     (1, 2, 0.3),
 ];
 
+/// GLOW stretched to `width` times its reach (0.5 to 3; 1, and anything
+/// that is not a number, gives GLOW's own offsets): every pixel offset
+/// inside, at the strength GLOW has at that distance divided by the width,
+/// so a wider ring has no gaps.
+pub fn glow(width: f32) -> Vec<(i32, i32, f32)> {
+    let width = if width.is_finite() {
+        width.clamp(0.5, 3.0)
+    } else {
+        1.0
+    };
+    let reach = (2.3 * width).ceil() as i32;
+    let mut out = Vec::new();
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let d = ((dx * dx + dy * dy) as f32).sqrt() / width;
+            let s = match d {
+                _ if dx == 0 && dy == 0 => continue,
+                d if d <= 1.01 => 1.0,
+                d if d <= 1.45 => 0.85,
+                d if d <= 2.01 => 0.5,
+                d if d <= 2.3 => 0.3,
+                _ => continue,
+            };
+            out.push((dx, dy, s));
+        }
+    }
+    out
+}
+
 pub const VERSION: u32 = 0xffff_0200;
 pub const END: u32 = 0x0000_ffff;
 
