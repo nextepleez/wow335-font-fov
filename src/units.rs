@@ -339,11 +339,46 @@ fn once(said: &AtomicBool, msg: impl FnOnce() -> String) {
 
 // ---- what to outline ----------------------------------------------------
 
+/// If the unit at `obj` is mounted, its mount's model as one more candidate,
+/// with the rider's colour and flash. The rider's model hangs from the
+/// mount's, so the mount is the topmost parent.
+fn add_mount(found: &mut Vec<pick::Candidate>, obj: u32) {
+    let mounted = mem::u32_at(obj.wrapping_add(pick::OBJ_DESC))
+        .and_then(|d| mem::u32_at(d.wrapping_add(pick::DESC_MOUNT)))
+        .is_some_and(|display| display != 0);
+    if !mounted {
+        return;
+    }
+    let Some(rider) = model_of(obj) else {
+        return;
+    };
+    let mut mount = rider;
+    for _ in 0..batch::PARENT_HOPS {
+        match mem::u32_at(mount.wrapping_add(batch::MODEL_PARENT)) {
+            Some(p) if p != 0 && p != mount => mount = p,
+            _ => break,
+        }
+    }
+    if mount == rider {
+        return;
+    }
+    // Each of the rider's candidates (quest, mouse, target) gets its twin,
+    // so that pick::outlined treats the two alike.
+    let twins: Vec<pick::Candidate> = found
+        .iter()
+        .filter(|c| c.model == rider)
+        .map(|c| pick::Candidate { model: mount, ..*c })
+        .collect();
+    found.extend(twins);
+}
+
 /// The models to outline now, their colours and flashes.
 fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
     static SAID_POSITION: AtomicBool = AtomicBool::new(false);
     static SAID_NEAR: AtomicBool = AtomicBool::new(false);
     let mut found = Vec::new();
+    // The objects behind the candidates, to look for their mounts.
+    let mut riders = Vec::new();
     let guid = active_player();
     let Some(me) = object(guid, pick::TYPE_PLAYER) else {
         return pick::outlined(found);
@@ -401,6 +436,7 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
                 .entry(c.entry)
                 .or_insert_with(|| quests.iter().any(|&q| quest_wants(q, c.entry)));
             if let (true, Some(model)) = (wanted, model_of(c.obj)) {
+                riders.push(c.obj);
                 found.push(pick::Candidate {
                     model,
                     color: pick::QUEST,
@@ -428,6 +464,7 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
         let Some(model) = model_of(obj) else {
             continue;
         };
+        riders.push(obj);
         // Neutral yellow if the client gives no colour.
         let color = selection_color(guid).map_or([1.0, 1.0, 0.0, pick::SETTLED], pick::selection);
         found.push(pick::Candidate {
@@ -438,6 +475,10 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
             quest: false,
             flash: Some((since, fade)),
         });
+    }
+    // A mounted unit's mount gets the rider's outline too.
+    for obj in riders {
+        add_mount(&mut found, obj);
     }
     pick::outlined(found)
 }

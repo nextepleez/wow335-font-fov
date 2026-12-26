@@ -34,6 +34,8 @@ pub const OBJ_POSITION: u32 = 0x798;
 pub const DESC_TYPE: u32 = 0x02 * 4;
 pub const DESC_ENTRY: u32 = 0x03 * 4;
 pub const DESC_HEALTH: u32 = 0x18 * 4;
+/// UNIT_FIELD_MOUNTDISPLAYID: 0 when not mounted.
+pub const DESC_MOUNT: u32 = 0x45 * 4;
 pub const DESC_QUEST_LOG: u32 = 0x9e * 4;
 pub const QUEST_SLOTS: usize = 25;
 pub const QUEST_SLOT_WORDS: usize = 5;
