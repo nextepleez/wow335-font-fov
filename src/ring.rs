@@ -44,7 +44,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-use crate::{HRESULT, Ptr, dev_orig, log, ps, settings};
+use crate::{HRESULT, Ptr, dev_orig, log, ps, settings, units};
 
 // IDirect3DDevice9 methods.
 const GET_BACK_BUFFER: usize = 18;
@@ -805,8 +805,9 @@ pub unsafe fn compose(dev: Ptr, at_end: bool) {
             draw_quad(dev, &quad(w, h, dx, dy));
         }
 
-        // unit_outline_width, read at each frame: a change shows at once.
-        let glow = ps::glow(settings::UNIT_OUTLINE_WIDTH.get());
+        // The addon's CVar if there is one, else unit_outline_width.
+        let width = units::cvar_width().unwrap_or_else(|| settings::UNIT_OUTLINE_WIDTH.get());
+        let glow = ps::glow(width);
 
         if occludes {
             // The depth the same way, the nearest kept: each quad's depth is

@@ -34,7 +34,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,16 @@ const DEV_END_SCENE: usize = 42;
 const DEV_GET_VERTEX_SHADER: usize = 93;
 
 /// The code relied on, as build 12340 has it.
-const CODE: [(u32, &[u8]); 6] = [
+const CODE: [(u32, &[u8]); 7] = [
+    // CVar lookup by name: push ebp; mov ebp,esp; mov eax,[ebp+8];
+    // test eax,eax; je; push eax; mov ecx,0xca19fc.
+    (
+        FIND_CVAR,
+        &[
+            0x55, 0x8b, 0xec, 0x8b, 0x45, 0x08, 0x85, 0xc0, 0x74, 0x0d, 0x50, 0xb9, 0xfc, 0x19,
+            0xca, 0x00,
+        ],
+    ),
     // 0x8203b0's prologue (batch.rs): push ebp; mov ebp,esp; sub esp,0x10;
     // push esi; mov esi,ecx. The frame layout the context is read by.
     (
@@ -95,6 +104,9 @@ const CODE: [(u32, &[u8]); 6] = [
         ],
     ),
 ];
+const FIND_CVAR: u32 = 0x0076_7440;
+/// A CVar's value, as a C string.
+const CVAR_VALUE: u32 = 0x28;
 const GET_OBJECT: u32 = 0x004d_4db0;
 const ACTIVE_PLAYER: u32 = 0x004d_3790;
 const QUEST_WANTS: u32 = 0x005e_2370;
@@ -303,6 +315,32 @@ fn quest_wants(quest: u32, entry: u32) -> bool {
         unsafe { std::mem::transmute(QUEST_WANTS as usize) };
     let mut buf = vec![0u8; QUEST_BUFFER];
     unsafe { f(quest, entry, buf.as_mut_ptr()) != 0 }
+}
+
+/// The outline's width from the CVar the OutlineWidth addon registers, as
+/// f32 bits; 0 while there is none (then the ini's counts).
+static CVAR_WIDTH: AtomicU32 = AtomicU32::new(0);
+
+pub fn cvar_width() -> Option<f32> {
+    let w = f32::from_bits(CVAR_WIDTH.load(Relaxed));
+    (w > 0.0).then_some(w)
+}
+
+/// Asked on the game's thread, at each look for what to outline.
+fn read_cvar_width() {
+    let f: unsafe extern "C" fn(*const u8) -> u32 =
+        unsafe { std::mem::transmute(FIND_CVAR as usize) };
+    let cvar = unsafe { f(c"unitOutlineWidth".as_ptr() as *const u8) };
+    let width = (cvar != 0)
+        .then(|| mem::u32_at(cvar.wrapping_add(CVAR_VALUE)))
+        .flatten()
+        .and_then(|s| mem::read(s, 4))
+        .and_then(|b| {
+            let text = b.split(|&c| c == 0).next()?;
+            std::str::from_utf8(text).ok()?.parse::<f32>().ok()
+        })
+        .unwrap_or(0.0);
+    CVAR_WIDTH.store(width.to_bits(), Relaxed);
 }
 
 /// The object manager, from the game thread's own TLS slot.
@@ -553,6 +591,7 @@ pub fn tick() {
         return;
     }
     p.last_scan = Some(Instant::now());
+    read_cvar_width();
     // Asked again from time to time: memory can be given back.
     p.readable.clear();
     let t = Instant::now();
