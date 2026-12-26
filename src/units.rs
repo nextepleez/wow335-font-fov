@@ -111,6 +111,9 @@ const GET_OBJECT: u32 = 0x004d_4db0;
 const ACTIVE_PLAYER: u32 = 0x004d_3790;
 const QUEST_WANTS: u32 = 0x005e_2370;
 const SELECTION_COLOR: u32 = 0x0052_1bf0;
+const VMT_GET_POSITION: u32 = 11;
+/// Where Wow.exe's code lies.
+const CLIENT_CODE: std::ops::Range<u32> = 0x0040_1000..0x00a0_0000;
 /// Where the object manager's thread-local slot is found.
 const TLS_INDEX: u32 = 0x00d4_39bc;
 const TLS_MANAGER: u32 = 8;
@@ -375,6 +378,21 @@ fn position(obj: u32) -> Option<[f32; 3]> {
     Some([f(0), f(1), f(2)])
 }
 
+/// Any object's position by the client's own GetPosition, the 12th entry of
+/// its vtable: a game object does not keep it where a unit does.
+fn object_position(obj: u32) -> Option<[f32; 3]> {
+    let vtable = mem::u32_at(obj)?;
+    let code = mem::u32_at(vtable.wrapping_add(4 * VMT_GET_POSITION))?;
+    if !CLIENT_CODE.contains(&code) {
+        return None;
+    }
+    let f: unsafe extern "thiscall" fn(u32, *mut [f32; 3]) =
+        unsafe { std::mem::transmute(code as usize) };
+    let mut at = [0.0f32; 3];
+    unsafe { f(obj, &mut at) };
+    Some(at).filter(|&t| pick::plausible(t))
+}
+
 /// A line in the log the first time only.
 fn once(said: &AtomicBool, msg: impl FnOnce() -> String) {
     if !said.swap(true, Relaxed) {
@@ -473,8 +491,8 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
     };
     if let Some(mgr) = mgr {
         let objs = pick::objects(&Rpm, mgr);
-        // Chests, herbs and the like that a quest wants. Their position is
-        // not read, so they come after the creatures in the 16.
+        // Chests, herbs and the like that a quest wants: they share the 16
+        // with the creatures, nearest first.
         let things = pick::quest_objects(&Rpm, &objs);
         static SAID_OBJECTS: AtomicBool = AtomicBool::new(false);
         if !things.is_empty() {
@@ -486,11 +504,22 @@ fn scan(mode: u32, p: &mut Pick) -> Vec<pick::Outline> {
                 )
             });
         }
-        for model in things.into_iter().filter_map(model_of) {
+        for obj in things {
+            let Some(model) = model_of(obj) else {
+                continue;
+            };
+            let away = here
+                .zip(object_position(obj))
+                .map(|(h, t)| pick::distance(h, t));
+            static SAID_AWAY: AtomicBool = AtomicBool::new(false);
+            once(&SAID_AWAY, || match away {
+                Some(d) => format!("unit_outline: a quest object is {d:.0} yards away"),
+                None => "unit_outline: a quest object's position does not read".into(),
+            });
             found.push(pick::Candidate {
                 model,
                 color: pick::QUEST,
-                distance: None,
+                distance: away,
                 always: false,
                 quest: true,
                 flash: None,
